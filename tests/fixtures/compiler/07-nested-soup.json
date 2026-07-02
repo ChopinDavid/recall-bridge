@@ -1,0 +1,5 @@
+[
+  {"t": "text", "runs": [{"s": "Big ", "b": true}, {"s": "and italic", "b": true, "i": true}]},
+  {"t": "text", "runs": [{"s": "• one"}]},
+  {"t": "text", "runs": [{"s": "• two"}]}
+]

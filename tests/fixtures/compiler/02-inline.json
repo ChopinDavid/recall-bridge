@@ -1,0 +1,9 @@
+[
+  {"t": "text", "runs": [
+    {"s": "The capital of "}, {"s": "France", "b": true}, {"s": " is "},
+    {"s": "Paris", "i": true}, {"s": ".\ncolored and "},
+    {"s": "mono", "mono": true}, {"s": " and "}, {"s": "gone", "strike": true}
+  ]},
+  {"t": "rule"},
+  {"t": "text", "runs": [{"s": "fin"}]}
+]

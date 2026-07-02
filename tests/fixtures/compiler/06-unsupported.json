@@ -1,0 +1,6 @@
+[
+  {"t": "text", "runs": [{"s": "Listen: "}]},
+  {"t": "unsupported", "kind": "video"},
+  {"t": "text", "runs": [{"s": " then answer "}]},
+  {"t": "unsupported", "kind": "object"}
+]

@@ -1,0 +1,4 @@
+[
+  {"t": "text", "runs": [{"s": "Map: "}]},
+  {"t": "image", "src": "/v1/media/map%20europe.webp", "w": 800, "h": 600}
+]
