@@ -32,16 +32,81 @@ _STYLE_TAGS = {
 
 
 _CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
-# a declaration block hides content iff it contains `display : none`
-# (whitespace/case tolerant; !important is stripped before this matches).
-_DISPLAY_NONE = re.compile(r"display\s*:\s*none", re.IGNORECASE)
+# a single declaration `display: none` (optionally `!important`). Matched
+# per-declaration (not as a substring of the whole block) so that neither the
+# property (`background-display`) nor the value (`none-ish`) can partial-match.
+_DISPLAY_NONE_DECL = re.compile(r"^none(?:\s*!important)?$", re.IGNORECASE)
+
+
+def _declares_display_none(decls: str) -> bool:
+    """True iff the declaration block contains an exact `display: none`.
+
+    Parses per-declaration: split on `;`, split each on the first `:`, and
+    require property exactly `display` and value exactly `none` (both
+    case-insensitive/trimmed), value optionally followed by `!important`.
+    """
+    for decl in decls.split(";"):
+        prop, sep, value = decl.partition(":")
+        if not sep:
+            continue
+        if prop.strip().lower() == "display" and _DISPLAY_NONE_DECL.match(value.strip()):
+            return True
+    return False
+
+
+def _strip_at_rules(css: str) -> str:
+    """Remove complete at-rule blocks (`@media`, `@supports`, `@keyframes`,
+    `@font-face`, any `@...{...}` including nested braces) before rule
+    extraction.
+
+    Rules nested inside an at-rule apply only when a runtime condition holds
+    (media query, feature support, animation frame), which we cannot evaluate,
+    so honoring them unconditionally would OVER-hide. Dropping the whole block
+    under-hides instead, which is the accepted, safe direction. A brace-depth
+    scanner from each `@` handles arbitrary nesting; statement at-rules with no
+    block (e.g. `@import ...;`) are left intact for the rule splitter to ignore.
+    """
+    out: list[str] = []
+    i, n = 0, len(css)
+    while i < n:
+        ch = css[i]
+        if ch == "@":
+            # find the block's opening brace (if any before the next `;`).
+            j = i + 1
+            while j < n and css[j] not in "{;":
+                j += 1
+            if j < n and css[j] == "{":
+                # skip the balanced block, tracking nested braces.
+                depth = 0
+                while j < n:
+                    if css[j] == "{":
+                        depth += 1
+                    elif css[j] == "}":
+                        depth -= 1
+                        if depth == 0:
+                            j += 1
+                            break
+                    j += 1
+                i = j  # drop everything from `@` through the closing brace
+                continue
+            # statement at-rule (no block): drop just up to and incl. the `;`.
+            if j < n:
+                j += 1
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 # simple selectors we honor: .class | #id | tag | tag.class
-# (a single leading tag ident optionally followed by exactly one .class or #id,
+# (a single leading tag ident optionally followed by exactly one .class,
 #  OR a bare .class / #id). Anything with combinators/attributes/pseudos is
 #  rejected by not matching this pattern.
+# NB: `tag#id` is intentionally NOT honored. Folding it to a bare-id match
+# would drop the tag constraint and hide ANY element with that id (over-hide),
+# so we treat `tag#id` as complex and skip it — only bare `#id` hides by id.
 _SIMPLE_SELECTOR = re.compile(
     r"^(?:"
-    r"(?P<tag>[A-Za-z][\w-]*)(?:(?P<tcls>\.[\w-]+)|(?P<tid>#[\w-]+))?"
+    r"(?P<tag>[A-Za-z][\w-]*)(?:(?P<tcls>\.[\w-]+))?"
     r"|(?P<cls>\.[\w-]+)"
     r"|(?P<id>#[\w-]+)"
     r")$"
@@ -80,12 +145,14 @@ def _parse_hidden_css(css: str) -> _Hidden:
     if not css or "display" not in css.lower():
         return hidden
     text = _CSS_COMMENT.sub("", css)
+    # Strip at-rule blocks first: their nested rules are runtime-conditional
+    # and honoring them unconditionally would over-hide (see _strip_at_rules).
+    text = _strip_at_rules(text)
     # naive rule split: `selectors { decls }`. Good enough for card templates,
     # and any malformed remainder simply yields no matches.
     for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
         decls, selectors = match.group(2), match.group(1)
-        # ignore !important so it doesn't defeat the display:none match
-        if not _DISPLAY_NONE.search(decls.replace("!important", "")):
+        if not _declares_display_none(decls):
             continue
         for sel in selectors.split(","):
             m = _SIMPLE_SELECTOR.match(sel.strip())
@@ -99,16 +166,13 @@ def _parse_hidden_css(css: str) -> _Hidden:
                 tag = m.group("tag").lower()
                 if m.group("tcls"):
                     hidden.tag_classes.add((tag, m.group("tcls")[1:]))
-                elif m.group("tid"):
-                    hidden.ids.add(m.group("tid")[1:])
                 else:
                     hidden.tags.add(tag)
     return hidden
 
 
 def _is_inline_hidden(el) -> bool:
-    style = el.get("style") or ""
-    return bool(_DISPLAY_NONE.search(style.replace("!important", "")))
+    return _declares_display_none(el.get("style") or "")
 
 
 @dataclass
