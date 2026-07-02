@@ -53,6 +53,34 @@ def _operator_bootstrap(col):
     col.reopen(after_full_sync=True)
 
 
+def test_cli_init_upload(tmp_path, monkeypatch):
+    """`anki-bridge-init upload` must survive the pylib full-sync lifecycle
+    (close_for_full_sync -> full_upload_or_download -> reopen). Uploads a fresh
+    tiny collection over the test account; safe because each test run bootstraps
+    its own SYNC_BASE state (upload direction only, no server state corruption
+    of other tests since they seed their own collection first)."""
+    import io
+
+    import anki_bridge.cli as cli
+
+    col_path = tmp_path / "cli" / "collection.anki2"
+    col_path.parent.mkdir(parents=True, exist_ok=True)
+    col = Collection(str(col_path))
+    make_note(col, "cli-front", "cli-back", deck="CLI")
+    col.close()
+
+    monkeypatch.setenv("BRIDGE_COLLECTION", str(col_path))
+    monkeypatch.setenv("BRIDGE_DATA_DIR", str(tmp_path / "cli" / "data"))
+    monkeypatch.setenv("BRIDGE_TOKEN", TEST_TOKEN)
+    monkeypatch.setenv("SYNC_ENDPOINT", ENDPOINT)
+    monkeypatch.setenv("SYNC_USERNAME", USER)
+    monkeypatch.setenv("SYNC_PASSWORD", PW)
+    monkeypatch.setattr("sys.argv", ["anki-bridge-init", "upload"])
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+
+    assert cli.main() == 0
+
+
 def test_review_roundtrip_reaches_server(tmp_path):
     client = _bridge(tmp_path, "bridge")
     app = client.app
