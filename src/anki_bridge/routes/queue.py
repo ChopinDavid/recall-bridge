@@ -6,38 +6,22 @@ from fastapi import APIRouter, Depends, Query
 
 from anki.cards import CardId
 from anki.collection import Collection
-from anki.sound import strip_av_refs
 
 from ..app import AppState, get_app_state
-from ..compiler import compile_html
+from ..rendering import compile_side
 
 router = APIRouter()
 
 _LABEL_KEYS = ("again", "hard", "good", "easy")
 
 
-def _compile_side(text: str, side: str) -> list[dict]:
-    """Compile one card side, replacing rendered AV markers with a placeholder.
-
-    ``render_output()`` leaves ``[anki:play:...]`` reference markers embedded in
-    the text (the actual media lives in ``*_av_tags``). Those markers must never
-    reach the phone as literal text, and audio must not silently vanish either.
-    So we strip the markers before compiling and, if any were present, append a
-    single explicit ``unsupported`` placeholder node.
-    """
-    stripped = strip_av_refs(text)
-    nodes = compile_html(stripped, side=side)
-    if stripped != text:
-        nodes.append({"t": "unsupported", "kind": "audio"})
-    return nodes
-
-
 def card_payload(col: Collection, entry) -> dict:
     """entry: QueuedCards.cards[i] (has .card proto and .states)."""
     card = col.get_card(CardId(entry.card.id))
     out = card.render_output()
-    front = _compile_side(out.question_text, "front")
-    back = _compile_side(out.answer_text, "back")
+    css = out.css or ""
+    front = compile_side(out.question_text, "front", css=css)
+    back = compile_side(out.answer_text, "back", css=css)
     labels = col.sched.describe_next_states(entry.states)
     return {
         "card_id": card.id,

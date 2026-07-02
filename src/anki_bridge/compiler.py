@@ -9,6 +9,7 @@ Never raises on any input; worst case is a text node of the flattened content.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
@@ -28,6 +29,86 @@ _STYLE_TAGS = {
     "s": "strike", "del": "strike", "strike": "strike",
     "small": "small", "sub": "small", "sup": "small",
 }
+
+
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+# a declaration block hides content iff it contains `display : none`
+# (whitespace/case tolerant; !important is stripped before this matches).
+_DISPLAY_NONE = re.compile(r"display\s*:\s*none", re.IGNORECASE)
+# simple selectors we honor: .class | #id | tag | tag.class
+# (a single leading tag ident optionally followed by exactly one .class or #id,
+#  OR a bare .class / #id). Anything with combinators/attributes/pseudos is
+#  rejected by not matching this pattern.
+_SIMPLE_SELECTOR = re.compile(
+    r"^(?:"
+    r"(?P<tag>[A-Za-z][\w-]*)(?:(?P<tcls>\.[\w-]+)|(?P<tid>#[\w-]+))?"
+    r"|(?P<cls>\.[\w-]+)"
+    r"|(?P<id>#[\w-]+)"
+    r")$"
+)
+
+
+@dataclass
+class _Hidden:
+    """Selectors (simple only) whose rule sets display:none."""
+
+    tags: set[str] = field(default_factory=set)          # bare `tag`
+    classes: set[str] = field(default_factory=set)       # `.class`
+    ids: set[str] = field(default_factory=set)           # `#id`
+    tag_classes: set[tuple[str, str]] = field(default_factory=set)  # `tag.class`
+
+    def matches(self, tag: str | None, classes: list[str], el_id: str) -> bool:
+        if tag is not None:
+            if tag in self.tags:
+                return True
+            for c in classes:
+                if (tag, c) in self.tag_classes:
+                    return True
+        if el_id and el_id in self.ids:
+            return True
+        return any(c in self.classes for c in classes)
+
+
+def _parse_hidden_css(css: str) -> _Hidden:
+    """PURE. Extract simple selectors whose declaration block hides content.
+
+    Conservative by design (never-silently-drop principle): only selectors that
+    a single tag/class/id/tag.class unambiguously identify are honored. Complex
+    selectors (descendant/child/sibling/attribute/pseudo) are skipped entirely.
+    """
+    hidden = _Hidden()
+    if not css or "display" not in css.lower():
+        return hidden
+    text = _CSS_COMMENT.sub("", css)
+    # naive rule split: `selectors { decls }`. Good enough for card templates,
+    # and any malformed remainder simply yields no matches.
+    for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
+        decls, selectors = match.group(2), match.group(1)
+        # ignore !important so it doesn't defeat the display:none match
+        if not _DISPLAY_NONE.search(decls.replace("!important", "")):
+            continue
+        for sel in selectors.split(","):
+            m = _SIMPLE_SELECTOR.match(sel.strip())
+            if not m:
+                continue  # complex selector -> skip, hide nothing
+            if m.group("cls"):
+                hidden.classes.add(m.group("cls")[1:])
+            elif m.group("id"):
+                hidden.ids.add(m.group("id")[1:])
+            elif m.group("tag"):
+                tag = m.group("tag").lower()
+                if m.group("tcls"):
+                    hidden.tag_classes.add((tag, m.group("tcls")[1:]))
+                elif m.group("tid"):
+                    hidden.ids.add(m.group("tid")[1:])
+                else:
+                    hidden.tags.add(tag)
+    return hidden
+
+
+def _is_inline_hidden(el) -> bool:
+    style = el.get("style") or ""
+    return bool(_DISPLAY_NONE.search(style.replace("!important", "")))
 
 
 @dataclass
@@ -79,10 +160,27 @@ def _clean_ws(text: str) -> str:
     return collapsed
 
 
-def _walk(el, ctx: _Ctx, styles: frozenset[str]) -> None:
+def _walk(el, ctx: _Ctx, styles: frozenset[str], hidden: _Hidden) -> None:
     tag = el.tag if isinstance(el.tag, str) else None  # comments/PIs -> None
 
     if tag in _DROPPED:
+        return
+
+    if tag is None:
+        # HTML comment / processing instruction. A browser never renders its
+        # body (card templates hide scaffolding like "REMOVE THIS" blocks in
+        # comments), so drop the body but keep the tail text that follows it.
+        if el.tail:
+            ctx.add_run(_clean_ws(el.tail), styles)
+        return
+
+    classes = (el.get("class") or "").split()
+    el_id = el.get("id") or ""
+    if hidden.matches(tag, classes, el_id) or _is_inline_hidden(el):
+        # CSS-hidden: real Anki never paints it. Skip element and children,
+        # emitting nothing. Tail text belongs to the parent flow, so keep it.
+        if el.tail:
+            ctx.add_run(_clean_ws(el.tail), styles)
         return
 
     if tag in _UNSUPPORTED:
@@ -141,7 +239,7 @@ def _walk(el, ctx: _Ctx, styles: frozenset[str]) -> None:
     if el.text:
         ctx.add_run(_clean_ws(el.text), child_styles)
     for child in el:
-        _walk(child, ctx, child_styles)
+        _walk(child, ctx, child_styles, hidden)
 
     if is_block:
         ctx.flush_text()
@@ -149,15 +247,16 @@ def _walk(el, ctx: _Ctx, styles: frozenset[str]) -> None:
         ctx.add_run(_clean_ws(el.tail), styles)
 
 
-def compile_html(html: str, side: str) -> list[dict]:
+def compile_html(html: str, side: str, css: str = "") -> list[dict]:
     if not html or not html.strip():
         return []
+    hidden = _parse_hidden_css(css)
     try:
         root = lxml_html.fragment_fromstring(html, create_parent="anki-root")
     except (etree.ParserError, ValueError):
         text = " ".join(html.split())
         return [{"t": "text", "runs": [{"s": text}]}] if text.strip() else []
     ctx = _Ctx(side=side)
-    _walk(root, ctx, frozenset())
+    _walk(root, ctx, frozenset(), hidden)
     ctx.flush_text()
     return ctx.nodes

@@ -14,7 +14,11 @@ def test_golden(case):
     html = (FIXTURES / f"{case}.html").read_text()
     expected = json.loads((FIXTURES / f"{case}.json").read_text())
     side = "back" if "back" in case else "front"
-    assert compile_html(html, side=side) == expected
+    # Convention: an optional sidecar "<case>.css" file supplies the `css`
+    # argument (the card template stylesheet). Absent -> css="" (no hiding).
+    css_path = FIXTURES / f"{case}.css"
+    css = css_path.read_text() if css_path.exists() else ""
+    assert compile_html(html, side=side, css=css) == expected
 
 
 def test_never_raises_on_garbage():

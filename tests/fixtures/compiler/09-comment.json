@@ -1,0 +1,4 @@
+[
+  {"t": "text", "runs": [{"s": "before"}]},
+  {"t": "text", "runs": [{"s": "after"}]}
+]
