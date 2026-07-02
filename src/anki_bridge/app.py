@@ -33,20 +33,26 @@ def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="anki-bridge")
     app.state.bridge = AppState(settings=settings, colmgr=CollectionManager(settings.collection_path))
 
+    from .answers_store import AnswersStore
+
+    app.state.bridge.extras["answers"] = AnswersStore(settings.data_dir / "answers.db")
+
     @app.middleware("http")
     async def api_version_header(request: Request, call_next):
         response = await call_next(request)
         response.headers["X-Bridge-Api"] = API_VERSION
         return response
 
-    from .routes import decks, queue, status
+    from .routes import answer, decks, queue, status
 
     app.include_router(status.router, prefix="/v1", dependencies=[Depends(require_auth)])
     app.include_router(decks.router, prefix="/v1", dependencies=[Depends(require_auth)])
     app.include_router(queue.router, prefix="/v1", dependencies=[Depends(require_auth)])
+    app.include_router(answer.router, prefix="/v1", dependencies=[Depends(require_auth)])
 
     @app.on_event("shutdown")
     def _close() -> None:
         app.state.bridge.colmgr.close()
+        app.state.bridge.extras["answers"].close()
 
     return app
