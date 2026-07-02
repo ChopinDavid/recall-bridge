@@ -39,9 +39,10 @@ def create_app(settings: Settings) -> FastAPI:
         response.headers["X-Bridge-Api"] = API_VERSION
         return response
 
-    from .routes import status
+    from .routes import decks, status
 
     app.include_router(status.router, prefix="/v1", dependencies=[Depends(require_auth)])
+    app.include_router(decks.router, prefix="/v1", dependencies=[Depends(require_auth)])
 
     @app.on_event("shutdown")
     def _close() -> None:

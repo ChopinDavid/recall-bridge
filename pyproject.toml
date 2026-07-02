@@ -25,3 +25,4 @@ packages = ["src/anki_bridge"]
 [tool.pytest.ini_options]
 markers = ["sync: requires docker-compose sync server"]
 addopts = "-m 'not sync'"
+pythonpath = ["."]
