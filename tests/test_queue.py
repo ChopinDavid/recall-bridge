@@ -8,6 +8,9 @@ from tests.conftest import make_note
 def test_queue_returns_selfcontained_cards(client, app):
     col = app.state.bridge.colmgr.col
     make_note(col, "Front <b>bold</b>", "Back text", deck="Q")
+    # v3 queues are scoped to the current deck (spec: one deck-session at a
+    # time; /v1/study/start selects it). Tests select the deck directly.
+    col.decks.set_current(col.decks.id_for_name("Q"))
 
     resp = client.get("/v1/queue", params={"limit": 5})
     assert resp.status_code == 200
@@ -34,6 +37,9 @@ def test_queue_returns_selfcontained_cards(client, app):
 def test_queue_audio_placeholder_no_raw_marker(client, app):
     col = app.state.bridge.colmgr.col
     make_note(col, "Listen [sound:foo.mp3] now", "Back", deck="AV")
+    # v3 queues are scoped to the current deck (spec: one deck-session at a
+    # time; /v1/study/start selects it). Tests select the deck directly.
+    col.decks.set_current(col.decks.id_for_name("AV"))
 
     (card,) = client.get("/v1/queue").json()["cards"]
 

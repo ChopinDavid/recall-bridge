@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, Query
 
 from anki.cards import CardId
 from anki.collection import Collection
-from anki.decks import DeckId
 from anki.sound import strip_av_refs
 
 from ..app import AppState, get_app_state
@@ -50,31 +49,6 @@ def card_payload(col: Collection, entry) -> dict:
     }
 
 
-def _collect_queue(col: Collection, limit: int):
-    """Aggregate the due queue across the whole collection.
-
-    ``get_queued_cards`` is scoped to the collection's currently selected deck
-    (and its subtree). Top-level decks are siblings with no common root deck, so
-    we select each top-level deck in turn and merge the results. A parent deck's
-    queue already includes its children, so iterating only the tree's direct
-    children counts every card exactly once.
-    """
-    original = col.decks.get_current_id()
-    entries: list = []
-    new = learning = review = 0
-    try:
-        for child in col.sched.deck_due_tree().children:
-            col.decks.set_current(DeckId(child.deck_id))
-            queued = col.sched.get_queued_cards(fetch_limit=limit)
-            new += queued.new_count
-            learning += queued.learning_count
-            review += queued.review_count
-            entries.extend(queued.cards)
-    finally:
-        col.decks.set_current(DeckId(original))
-    return entries[:limit], {"new": new, "learning": learning, "review": review}
-
-
 @router.get("/queue")
 async def queue(
     limit: int = Query(default=20, ge=1, le=100),
@@ -82,6 +56,11 @@ async def queue(
 ) -> dict:
     async with state.colmgr.lock:
         col = state.colmgr.col
-        entries, counts = _collect_queue(col, limit)
-        cards = [card_payload(col, entry) for entry in entries]
+        queued = col.sched.get_queued_cards(fetch_limit=limit)
+        cards = [card_payload(col, entry) for entry in queued.cards]
+        counts = {
+            "new": queued.new_count,
+            "learning": queued.learning_count,
+            "review": queued.review_count,
+        }
         return {"cards": cards, "counts": counts}
