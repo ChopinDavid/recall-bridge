@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import time
 
-from anki.errors import SyncError, NetworkError
 from anki.sync_pb2 import SyncCollectionResponse
 
 from .collection import CollectionManager
@@ -47,10 +46,12 @@ class SyncManager:
             return {"synced": False, "detail": "needs attention: full sync required"}
         col = colmgr.col
         try:
+            # Spec: sync failures are non-fatal to studying. Any error from login
+            # or the sync itself must report synced=False and let the session proceed.
             out = col.sync_collection(self._login(col), sync_media=True)
-        except (SyncError, NetworkError, OSError) as exc:
+        except Exception as exc:
             self._auth = None  # force fresh login next attempt
-            log.warning("sync failed: %s", exc)
+            log.exception("sync failed: %s", exc)
             return {"synced": False, "detail": f"sync failed: {exc}"}
         if out.required in _FULL_REQUIRED:
             self.needs_attention = True
