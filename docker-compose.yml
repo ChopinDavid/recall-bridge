@@ -1,0 +1,37 @@
+services:
+  sync-server:
+    # NOTE: this image tag was NOT validatable in the build environment (no docker/
+    # container runtime available). Validate on first deploy: if this tag is missing,
+    # list tags with
+    #   docker run --rm quay.io/skopeo/stable list-tags docker://ghcr.io/ankitects/anki-sync-server | tail -20
+    # and pin the nearest 25.09.x (same-minor-version client/server is the
+    # compatibility guarantee). Fallback if no official image exists: run the server
+    # from pylib in a sidecar with `python -m anki.syncserver` (the exact process
+    # used by the round-trip integration test), pinning anki==25.9.5 and setting
+    # SYNC_USER1 / SYNC_BASE / SYNC_HOST / SYNC_PORT. See
+    # https://docs.ankiweb.net/sync-server.html
+    image: ghcr.io/ankitects/anki-sync-server:25.09.2
+    environment:
+      - SYNC_USER1=test:test123
+    ports:
+      - "18080:8080"
+    volumes:
+      - sync-data:/syncserver
+
+  bridge:
+    build: .
+    environment:
+      - BRIDGE_TOKEN=${BRIDGE_TOKEN:?set a real token}
+      - SYNC_ENDPOINT=http://sync-server:8080/
+      - SYNC_USERNAME=test
+      - SYNC_PASSWORD=test123
+    ports:
+      - "8000:8000"
+    volumes:
+      - bridge-data:/data
+    depends_on:
+      - sync-server
+
+volumes:
+  sync-data:
+  bridge-data:

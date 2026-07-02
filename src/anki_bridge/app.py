@@ -60,3 +60,7 @@ def create_app(settings: Settings) -> FastAPI:
         app.state.bridge.extras["answers"].close()
 
     return app
+
+
+def app_from_env() -> FastAPI:
+    return create_app(Settings.from_env())
