@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+build/
+tests/fixtures/local/*
+!tests/fixtures/local/.gitkeep
