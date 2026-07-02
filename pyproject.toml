@@ -12,6 +12,9 @@ dependencies = [
     "pillow>=10.0",
 ]
 
+[project.scripts]
+anki-bridge-init = "anki_bridge.cli:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "httpx>=0.27"]
 

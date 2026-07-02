@@ -34,8 +34,10 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.bridge = AppState(settings=settings, colmgr=CollectionManager(settings.collection_path))
 
     from .answers_store import AnswersStore
+    from .sync import SyncManager
 
     app.state.bridge.extras["answers"] = AnswersStore(settings.data_dir / "answers.db")
+    app.state.bridge.extras["sync"] = SyncManager(settings)
 
     @app.middleware("http")
     async def api_version_header(request: Request, call_next):
@@ -43,13 +45,14 @@ def create_app(settings: Settings) -> FastAPI:
         response.headers["X-Bridge-Api"] = API_VERSION
         return response
 
-    from .routes import answer, decks, media, queue, status
+    from .routes import answer, decks, media, queue, status, study
 
     app.include_router(status.router, prefix="/v1", dependencies=[Depends(require_auth)])
     app.include_router(decks.router, prefix="/v1", dependencies=[Depends(require_auth)])
     app.include_router(queue.router, prefix="/v1", dependencies=[Depends(require_auth)])
     app.include_router(answer.router, prefix="/v1", dependencies=[Depends(require_auth)])
     app.include_router(media.router, prefix="/v1", dependencies=[Depends(require_auth)])
+    app.include_router(study.router, prefix="/v1", dependencies=[Depends(require_auth)])
 
     @app.on_event("shutdown")
     def _close() -> None:

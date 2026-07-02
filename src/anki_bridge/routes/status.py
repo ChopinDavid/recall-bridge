@@ -18,6 +18,6 @@ async def status(state: AppState = Depends(get_app_state)) -> dict:
         "bridge_version": __version__,
         "anki_version": anki.buildinfo.version,
         "collection_open": col_ok,
-        "last_sync": state.extras.get("last_sync"),  # filled by Task 7
-        "needs_attention": state.extras.get("needs_attention", False),
+        "last_sync": state.extras["sync"].last_sync,
+        "needs_attention": state.extras["sync"].needs_attention,
     }
