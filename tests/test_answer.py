@@ -85,3 +85,26 @@ def test_batch_mixed_results(client, app):
     a1, a2 = _answer(cards[0]), _answer(cards[1])
     resp = client.post("/v1/answer", json={"answers": [a1, a2, a1]}).json()
     assert [r["status"] for r in resp["results"]] == ["applied", "applied", "duplicate"]
+
+
+def test_batch_halts_on_unexpected_error(client, app, monkeypatch):
+    col = app.state.bridge.colmgr.col
+    make_note(col, "f1", "b1", deck="H")
+    make_note(col, "f2", "b2", deck="H")
+    col.decks.set_current(col.decks.id_for_name("H"))
+    cards = client.get("/v1/queue", params={"limit": 2}).json()["cards"]
+    a1, a2 = _answer(cards[0]), _answer(cards[1])
+
+    real = col.sched.answer_card
+    def boom(proto):
+        if proto.card_id == a2["card_id"]:
+            raise RuntimeError("simulated backend failure")
+        return real(proto)
+    monkeypatch.setattr(col.sched, "answer_card", boom)
+
+    resp = client.post("/v1/answer", json={"answers": [a1, a2]})
+    assert resp.status_code == 200
+    results = resp.json()["results"]
+    assert [r["status"] for r in results] == ["applied", "error"]
+    # first item's apply survived and was acked
+    assert col.db.scalar("select count() from revlog where cid = ?", a1["card_id"]) == 1

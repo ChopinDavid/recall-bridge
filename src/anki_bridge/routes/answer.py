@@ -28,7 +28,7 @@ _RATING = {
 
 class AnswerIn(BaseModel):
     uuid: str = Field(min_length=8, max_length=64)
-    card_id: int
+    card_id: int = Field(gt=0)
     rating: Literal["again", "hard", "good", "easy"]
     states: str  # base64 SchedulingStates, echoed from /v1/queue
     ms_taken: int = Field(ge=0, le=3_600_000)
@@ -76,5 +76,18 @@ async def answer(batch: AnswerBatch, state: AppState = Depends(get_app_state)) -
         col = state.colmgr.col
         store = state.extras["answers"]
         for ans in batch.answers:
-            results.append({"uuid": ans.uuid, "status": _apply_one(col, store, ans)})
+            try:
+                status = _apply_one(col, store, ans)
+            except Exception:
+                # Unexpected failure: collection health is unknown, so record an
+                # "error" for this item and halt — items after it get no result
+                # entry and the phone will retry them (matched by uuid).
+                log.exception(
+                    "unexpected error applying answer uuid=%s card=%s",
+                    ans.uuid,
+                    ans.card_id,
+                )
+                results.append({"uuid": ans.uuid, "status": "error"})
+                break
+            results.append({"uuid": ans.uuid, "status": status})
     return {"results": results}
