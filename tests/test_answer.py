@@ -87,6 +87,16 @@ def test_batch_mixed_results(client, app):
     assert [r["status"] for r in resp["results"]] == ["applied", "applied", "duplicate"]
 
 
+def test_answered_at_must_be_positive(client, app):
+    col = app.state.bridge.colmgr.col
+    make_note(col, "f", "b", deck="Z")
+    card = _fetch_one(client, app, "Z")
+    ans = _answer(card)
+    ans["answered_at"] = 0  # epoch-millis must be > 0
+    resp = client.post("/v1/answer", json={"answers": [ans]})
+    assert resp.status_code == 422
+
+
 def test_batch_halts_on_unexpected_error(client, app, monkeypatch):
     col = app.state.bridge.colmgr.col
     make_note(col, "f1", "b1", deck="H")

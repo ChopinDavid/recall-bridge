@@ -32,7 +32,7 @@ class AnswerIn(BaseModel):
     rating: Literal["again", "hard", "good", "easy"]
     states: str  # base64 SchedulingStates, echoed from /v1/queue
     ms_taken: int = Field(ge=0, le=3_600_000)
-    answered_at: int  # epoch millis on the phone
+    answered_at: int = Field(gt=0)  # epoch millis on the phone
 
 
 class AnswerBatch(BaseModel):

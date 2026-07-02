@@ -1,6 +1,7 @@
 """Round-trip: study through the bridge -> sync -> verify the revlog arrived
 on the sync server by opening a SECOND collection (simulating desktop) and
-syncing it down. Requires: docker compose up -d sync-server (port 18080).
+syncing it down. Requires: docker compose up -d sync-server (port 18080), or the
+validated fallback `python -m anki.syncserver` (SYNC_USER1=test:test123, port 18080).
 Run with: pytest -m sync -v
 """
 

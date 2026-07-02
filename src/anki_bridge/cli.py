@@ -32,7 +32,12 @@ def main() -> int:
         return 1
     print(f"full {args.direction} against {settings.sync_endpoint} — this discards the "
           f"{'local' if args.direction == 'download' else 'server'} collection. Ctrl-C to abort, Enter to continue.")
-    input()
+    try:
+        input()
+    except (EOFError, KeyboardInterrupt):
+        print("aborted", file=sys.stderr)
+        colmgr.close()
+        return 1
     # pylib 25.9.5 full-sync protocol: the backend owns the collection during a
     # full transfer, so the db handle must be dropped first (close_for_full_sync)
     # and re-established after (reopen(after_full_sync=True), so it does not
